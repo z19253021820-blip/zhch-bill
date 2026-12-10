@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>记账系统</title>
+  <script src="version.js"></script>
+  <script src="vendor/xlsx.full.min.js"></script>
+  <script src="vendor/sql-wasm.js"></script>
+  <style>
+    :root {
+      --primary: #3b82f6;
+      --primary-dark: #2563eb;
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #1e293b;
+      --text-secondary: #64748b;
+      --green-bg: #dcfce7;
+      --green-border: #86efac;
+      --green-text: #166534;
+      --yellow-bg: #fef3c7;
+      --yellow-border: #fcd34d;
+      --yellow-text: #92400e;
+      --red-bg: #fee2e2;
+      --red-border: #fca5a5;
+      --red-text: #991b1b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background: var(--bg); color: var(--text); -webkit-tap-highlight-color: transparent; }
+    button { font-family: inherit; cursor: pointer; border: none; outline: none; background: none; }
+    input, select { font-family: inherit; outline: none; }
+
+    /* ===== DESKTOP LAYOUT ===== */
+    .desktop-app { display: none; height: 100vh; overflow: hidden; }
+    .desktop-app.active { display: flex; }
+    .desktop-sidebar { width: 220px; background: #1e293b; color: #fff; display: flex; flex-direction: column; flex-shrink: 0; }
+    .desktop-sidebar .logo { padding: 20px 20px 16px; font-size: 18px; font-weight: 700; border-bottom: 1px solid #334155; }
+    .desktop-sidebar .nav-group { padding: 8px 0; }
+    .desktop-sidebar .nav-item { padding: 10px 20px; color: #cbd5e1; font-size: 14px; cursor: pointer; transition: background .15s; }
+    .desktop-sidebar .nav-item:hover { background: #334155; }
+    .desktop-sidebar .nav-item.active { background: var(--primary); color: #fff; }
+    .desktop-sidebar .nav-sub { padding: 6px 20px 6px 40px; color: #94a3b8; font-size: 13px; cursor: pointer; }
+    .desktop-sidebar .nav-sub:hover { color: #e2e8f0; }
+    .desktop-sidebar .nav-sub.active { color: #fbbf24; }
+    .desktop-sidebar .nav-divider { height: 1px; background: #334155; margin: 8px 0; }
+
+    .desktop-main { flex: 1; overflow-y: auto; padding: 24px 32px; }
+    .desktop-main h1 { font-size: 22px; margin-bottom: 16px; }
+    .desktop-main .toolbar { display: flex; gap: 8px; margin-bottom: 16px; align-items: center; flex-wrap: wrap; }
+
+    /* Calendar */
+    .calendar-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .calendar-header button { background: var(--surface); border: 1px solid var(--border); padding: 8px 16px; border-radius: 6px; font-size: 14px; }
+    .calendar-header button:hover { background: var(--bg); }
+    /* 日历标题：点击展开年/月选择面板 */
+    .calendar-header .cal-title-btn { background: none; border: none; padding: 6px 12px; border-radius: 8px; }
+    .calendar-header .cal-title-btn:hover { background: var(--bg); }
+    .cal-title-btn h1 { font-size: 22px; }
+    .cal-picker { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+    .cal-picker .picker-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .cal-picker .picker-label { font-size: 12px; color: var(--text-secondary); }
+    .cal-picker .picker-collapse { font-size: 12px; color: var(--text-secondary); border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 2px 10px; cursor: pointer; }
+    .cal-picker .picker-collapse:hover { color: var(--text); }
+    .cal-picker .picker-yearbar { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; }
+    .cal-picker .year-arrow { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); font-size: 12px; display: flex; align-items: center; justify-content: center; }
+    .cal-picker .year-strip { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+    .cal-picker .year-strip::-webkit-scrollbar { display: none; }
+    .cal-picker .year-chip { flex: 0 0 auto; padding: 5px 12px; border-radius: 999px; background: var(--bg); font-size: 13px; cursor: pointer; white-space: nowrap; }
+    .cal-picker .picker-months { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+    .cal-picker .month-chip { text-align: center; padding: 8px 0; border-radius: 8px; background: var(--bg); font-size: 13px; cursor: pointer; }
+    .cal-picker .year-chip.on, .cal-picker .month-chip.on { background: var(--primary); color: #fff; }
+    .mobile-picker { margin: 0 12px 8px; }
+    .mobile-picker .picker-months { grid-template-columns: repeat(4, 1fr); }
+    .mobile-header .month-nav .mobile-cal-title { background: none; width: auto; height: auto; padding: 4px 8px; border-radius: 8px; }
+    .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+    .calendar-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-bottom: 4px; }
+    .calendar-weekdays div { text-align: center; font-size: 12px; color: var(--text-secondary); padding: 4px; }
+    .calendar-day { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; min-height: 64px; cursor: pointer; transition: transform .1s; }
+    .calendar-day:hover { transform: scale(1.02); }
+    .calendar-day.outside { background: #f1f5f9; }
+    .calendar-day .day-num { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
+    .calendar-day.outside .day-num { color: #cbd5e1; }
+    .calendar-day .day-amount { font-size: 13px; font-weight: 600; margin-top: 2px; }
+    .calendar-day.today { border: 2px solid var(--primary); background: #eff6ff; }
+    .calendar-day.green { background: var(--green-bg); border-color: var(--green-border); }
+    .calendar-day.green .day-num, .calendar-day.green .day-amount { color: var(--green-text); }
+    .calendar-day.yellow { background: var(--yellow-bg); border-color: var(--yellow-border); }
+    .calendar-day.yellow .day-num, .calendar-day.yellow .day-amount { color: var(--yellow-text); }
+    .calendar-day.red { background: var(--red-bg); border-color: var(--red-border); }
+    .calendar-day.red .day-num, .calendar-day.red .day-amount { color: var(--red-text); }
+    .calendar-day.today.green, .calendar-day.today.yellow, .calendar-day.today.red { box-shadow: 0 0 0 2px var(--primary); }
+    .calendar-legend { display: flex; gap: 16px; margin-top: 16px; font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; }
+    .calendar-legend span { display: flex; align-items: center; gap: 6px; }
+    .calendar-legend .dot { width: 12px; height: 12px; border-radius: 3px; }
+
+    /* Detail panel */
+    .day-detail { background: var(--surface); border-radius: 8px; border: 1px solid var(--border); padding: 16px; margin-top: 16px; }
+    .day-detail h3 { margin-bottom: 12px; font-size: 16px; }
+    .record-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #f1f5f9; }
+    .record-item:last-child { border-bottom: none; }
+    .record-item .rec-left { display: flex; gap: 10px; align-items: center; }
+    .record-item .rec-cat { font-size: 11px; padding: 2px 8px; border-radius: 4px; background: #f1f5f9; color: var(--text-secondary); }
+    .record-item .rec-amount { font-weight: 600; color: var(--red-text); }
+    .record-item button.del { color: #ef4444; font-size: 13px; }
+
+    /* Admin panel */
+    .admin-section { background: var(--surface); border-radius: 8px; border: 1px solid var(--border); padding: 16px; margin-bottom: 16px; }
+    .admin-section h3 { font-size: 15px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+    .btn { padding: 8px 16px; border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-secondary { background: var(--bg); border: 1px solid var(--border); color: var(--text); }
+    .btn-secondary:hover { background: #e2e8f0; }
+    .btn-danger { background: #fee2e2; color: #dc2626; padding: 4px 10px; font-size: 12px; border-radius: 4px; }
+    .btn-danger:hover { background: #fecaca; }
+    .data-path-info { background: var(--bg); border-radius: 6px; padding: 10px 12px; font-family: Consolas, 'Courier New', monospace; line-height: 1.8; }
+    .data-path-info .data-path-row { word-break: break-all; }
+    .data-path-info .dp-label { color: var(--text-secondary); margin-right: 4px; }
+    .data-path-info .dp-path { color: var(--text); }
+    .btn-sm { padding: 4px 10px; font-size: 12px; border-radius: 4px; }
+
+    .cat-table { width: 100%; border-collapse: collapse; }
+    .cat-table th, .cat-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #f1f5f9; font-size: 13px; }
+    .cat-table th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+    .cat-table input, .cat-table select { padding: 4px 8px; border: 1px solid var(--border); border-radius: 4px; font-size: 13px; width: 100%; }
+    .cat-table input[type="checkbox"] { width: auto; }
+    .col-help { display: inline-block; margin-left: 4px; width: 14px; height: 14px; line-height: 14px; text-align: center; border-radius: 50%; background: var(--border); color: var(--text-secondary); font-size: 10px; font-style: normal; cursor: help; vertical-align: middle; }
+
+    /* 导出范围选择器 */
+    .export-picker { padding: 4px 0; }
+
+    /* 导出模式切换 */
+    .export-mode-switch { display: flex; gap: 8px; margin-bottom: 14px; }
+    .export-mode-tab { flex: 1; padding: 10px 12px; border-radius: 10px; border: 2px solid var(--border); background: var(--bg); cursor: pointer; transition: all .15s; }
+    .export-mode-tab.active { border-color: var(--primary); background: #eff6ff; }
+    .export-mode-tab:hover:not(.active) { border-color: #cbd5e1; }
+    .export-mode-title { font-weight: 600; font-size: 14px; margin-bottom: 2px; }
+    .export-mode-desc { font-size: 11px; color: var(--text-secondary); }
+    .export-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .export-row label { font-size: 13px; color: var(--text-secondary); flex: 0 0 auto; min-width: 70px; }
+    .export-select { flex: 1; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 14px; background: #fff; }
+    .export-child-box { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+    .export-child-box select { flex: 1; min-width: 90px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; background: #fff; }
+    .export-hint { font-size: 12px; line-height: 1.55; color: var(--text-secondary); background: var(--bg); border-radius: 8px; padding: 8px 10px; margin: 2px 0 10px; }
+    .export-select.native-only, .export-child-box .native-only { display: block; }
+
+    /* 移动端自定义选择器 */
+    .m-trigger { display: none; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: #fff; font-size: 14px; font-weight: 500; color: var(--text); }
+    .m-trigger .chev { font-size: 10px; color: var(--text-secondary); }
+    .m-trigger-accent { border-color: #bfdbfe; background: #eff6ff; color: var(--primary-dark); }
+    .m-trigger-accent .chev { color: #60a5fa; }
+    .msel { flex: 1; min-width: 90px; }
+    .mpicker-overlay { display: none; position: fixed; inset: 0; background: rgba(15,23,42,.42); z-index: 3000; align-items: flex-end; justify-content: center; }
+    .mpicker-overlay.active { display: flex; }
+    .mpicker-sheet { width: 100%; max-width: 480px; background: var(--surface); border-radius: 16px 16px 0 0; padding: 8px 0 14px; max-height: 70vh; display: flex; flex-direction: column; }
+    .mpicker-handle { width: 34px; height: 4px; border-radius: 2px; background: var(--border); margin: 4px auto 6px; flex: 0 0 auto; }
+    .mpicker-hd { display: flex; align-items: center; justify-content: space-between; padding: 6px 16px 10px; flex: 0 0 auto; }
+    .mpicker-title { font-size: 15px; font-weight: 700; }
+    .mpicker-x { width: 28px; height: 28px; border-radius: 50%; background: var(--bg); color: var(--text-secondary); font-size: 13px; display: flex; align-items: center; justify-content: center; }
+    .mpicker-list { padding: 0 8px; overflow-y: auto; }
+    .mpicker-opt { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 10px; border-radius: 8px; font-size: 14px; color: var(--text); }
+    .mpicker-opt.on { background: #eff6ff; color: var(--primary-dark); font-weight: 600; }
+    .mpicker-opt .tick { font-size: 13px; color: var(--primary); opacity: 0; }
+    .mpicker-opt.on .tick { opacity: 1; }
+
+    /* 移动端自定义日期月历面板（复用 mpicker 骨架） */
+    .dpicker-sheet { width: 100%; max-width: 480px; background: var(--surface); border-radius: 16px 16px 0 0; padding: 8px 0 14px; max-height: 70vh; display: flex; flex-direction: column; }
+    .dpicker-hd { display: flex; align-items: center; justify-content: space-between; padding: 6px 16px 10px; flex: 0 0 auto; }
+    .dpicker-nav { width: 28px; height: 28px; border-radius: 50%; background: var(--bg); color: var(--text-secondary); font-size: 14px; display: flex; align-items: center; justify-content: center; }
+    .dpicker-month { font-size: 15px; font-weight: 600; }
+    .dpicker-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); padding: 0 12px; margin-bottom: 4px; }
+    .dpicker-weekdays div { text-align: center; font-size: 12px; color: var(--text-secondary); padding: 4px 0; }
+    .dpicker-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; padding: 0 12px; overflow-y: auto; }
+    .dpicker-day { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; font-size: 13px; border-radius: 50%; color: var(--text); cursor: pointer; transition: background .12s; }
+    .dpicker-day:hover { background: var(--bg); }
+    .dpicker-day.outside { color: var(--text-secondary); opacity: 0.35; cursor: default; }
+    .dpicker-day.today { background: #eff6ff; color: var(--primary-dark); font-weight: 600; }
+    .dpicker-day.picked { background: var(--primary); color: #fff; font-weight: 600; }
+    .dpicker-today-wrap { padding: 8px 16px 0; flex: 0 0 auto; }
+    .dpicker-today-btn { width: 100%; height: 40px; border-radius: 8px; border: 1px solid var(--primary); background: #eff6ff; color: var(--primary-dark); font-size: 14px; font-weight: 500; }
+    .dpicker-today-btn:active { background: #dbeafe; }
+    /* 日期触发器 + 回到今天 pill */
+    .date-trigger-row { display: flex; align-items: center; gap: 8px; }
+    .date-trigger-row .m-trigger { flex: 1; }
+    .today-pill { display: none; padding: 6px 10px; border-radius: 999px; background: #eff6ff; color: var(--primary-dark); font-size: 12px; font-weight: 500; white-space: nowrap; flex: 0 0 auto; }
+    .today-pill.show { display: inline-flex; align-items: center; gap: 2px; }
+    /* 添加账目弹窗的 ✕ 关闭按钮 */
+    .modal-close-x { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; border-radius: 50%; background: var(--bg); color: var(--text-secondary); font-size: 13px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+    .modal-title-wrap { position: relative; }
+
+    @media (max-width: 768px) {
+      .native-only { display: none !important; }
+      .m-trigger { display: flex; }
+      .m-trigger.full, .export-row .m-trigger, .msel .m-trigger { flex: 1; width: 100%; }
+      .export-child-box select { display: none; }
+      .export-child-box .msel { flex: 1; min-width: 96px; }
+    }
+
+    /* Stats */
+    .stats-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .stat-card { background: var(--surface); border-radius: 8px; border: 1px solid var(--border); padding: 16px; }
+    .stat-card .label { font-size: 12px; color: var(--text-secondary); }
+    .stat-card .value { font-size: 24px; font-weight: 700; margin-top: 4px; }
+    .stats-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+    .stats-tabs button { padding: 10px 20px; font-size: 14px; color: var(--text-secondary); border-bottom: 2px solid transparent; }
+    .stats-tabs button.active { color: var(--primary); border-bottom-color: var(--primary); font-weight: 500; }
+
+    /* ===== MOBILE LAYOUT ===== */
+    .mobile-app { display: none; flex-direction: column; height: 100vh; background: var(--bg); }
+    .mobile-app.active { display: flex; }
+    .mobile-header { background: #fff; padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: center; align-items: center; flex-shrink: 0; }
+    .mobile-header .month-nav { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 15px; }
+    .mobile-header .month-nav button { background: #f1f5f9; width: 28px; height: 28px; border-radius: 50%; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+    .mobile-header .month-nav button.mobile-today-btn { width: auto; height: auto; padding: 4px 10px; border-radius: 999px; background: #eff6ff; color: var(--primary-dark); font-size: 12px; font-weight: 500; white-space: nowrap; display: none; flex: 0 0 auto; }
+    .mobile-header .month-nav button.mobile-today-btn.show { display: inline-flex; align-items: center; gap: 2px; }
+
+    .mobile-calendar { background: #fff; padding: 10px 8px; }
+    .mobile-weekdays { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; font-size: 11px; color: var(--text-secondary); margin-bottom: 4px; }
+    .mobile-cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+    .mobile-day { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; font-size: 13px; border-radius: 6px; cursor: pointer; position: relative; }
+    .mobile-day.outside { color: #e2e8f0; }
+    .mobile-day.today { border: 2px solid var(--primary); font-weight: 700; }
+    .mobile-day.green { background: var(--green-bg); color: var(--green-text); }
+    .mobile-day.yellow { background: var(--yellow-bg); color: var(--yellow-text); }
+    .mobile-day.red { background: var(--red-bg); color: var(--red-text); }
+    .mobile-day .dot-bottom { position: absolute; bottom: 2px; width: 4px; height: 4px; border-radius: 50%; }
+    .mobile-day.green .dot-bottom { background: var(--green-text); }
+    .mobile-day.yellow .dot-bottom { background: var(--yellow-text); }
+    .mobile-day.red .dot-bottom { background: var(--red-text); }
+
+    .mobile-summary { margin: 10px 12px; background: #fff; border-radius: 10px; padding: 14px; }
+    .mobile-summary .date-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+    .mobile-summary .date-row .date { font-size: 13px; color: var(--text-secondary); }
+    .mobile-summary .date-row .amount { font-size: 24px; font-weight: 700; }
+    .mobile-summary .limit-row { font-size: 12px; color: var(--text-secondary); }
+    .mobile-summary .records { margin-top: 12px; }
+    .mobile-summary .rec-item { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #f1f5f9; font-size: 14px; }
+    .mobile-summary .rec-item:last-child { border-bottom: none; }
+
+    .mobile-content { flex: 1; overflow-y: auto; padding-bottom: 70px; }
+    .mobile-tabbar { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid var(--border); display: flex; padding: 6px 0 10px; z-index: 10; }
+    .mobile-tabbar .tab { flex: 1; text-align: center; font-size: 10px; color: var(--text-secondary); cursor: pointer; padding-top: 4px; }
+    .mobile-tabbar .tab.active { color: var(--primary); }
+    .mobile-tabbar .tab .icon { font-size: 20px; margin-bottom: 2px; }
+    .mobile-tabbar .fab { flex: 1; display: flex; justify-content: center; margin-top: -16px; }
+    .mobile-tabbar .fab button { width: 44px; height: 44px; background: var(--primary); color: #fff; border-radius: 50%; font-size: 24px; box-shadow: 0 2px 8px rgba(59,130,246,0.4); display: flex; align-items: center; justify-content: center; }
+
+    /* Add record modal */
+    .modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.4); z-index: 100; display: none; align-items: flex-end; justify-content: center; }
+    .modal-overlay.active { display: flex; }
+    .modal { background: #fff; border-radius: 16px 16px 0 0; width: 100%; max-width: 500px; padding: 20px; max-height: 90vh; overflow-y: auto; }
+    .modal-desktop { align-items: center; }
+    .modal-desktop .modal { border-radius: 12px; }
+    .modal h3 { font-size: 17px; margin-bottom: 16px; text-align: center; }
+    .form-group { margin-bottom: 14px; }
+    .form-group label { display: block; font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
+    .form-group input, .form-group select { width: 100%; padding: 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 15px; background: #fafafa; }
+    .form-group input:focus, .form-group select:focus { border-color: var(--primary); background: #fff; }
+    .form-actions { display: flex; gap: 10px; margin-top: 16px; }
+    .form-actions button { flex: 1; padding: 12px; border-radius: 8px; font-size: 15px; }
+
+    .amount-input { font-size: 28px !important; font-weight: 700; text-align: center; }
+
+    .cat-chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .cat-chip { padding: 8px 14px; border-radius: 20px; background: #f1f5f9; font-size: 13px; color: var(--text-secondary); cursor: pointer; }
+    .cat-chip.selected { background: var(--primary); color: #fff; }
+
+    .toast { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,0.8); color: #fff; padding: 12px 24px; border-radius: 8px; z-index: 200; font-size: 14px; display: none; }
+    .toast.show { display: block; }
+
+    /* File input hidden */
+    .hidden { display: none; }
+
+    .page { display: none; }
+    .page.active { display: block; }
+
+    @media (max-width: 768px) {
+      .desktop-app { display: none !important; }
+      .mobile-app { display: flex !important; }
+    }
+    @media (min-width: 769px) {
+      .desktop-app { display: flex !important; }
+      .mobile-app { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ==================== DESKTOP APP ==================== -->
+<div class="desktop-app" id="desktopApp">
+  <aside class="desktop-sidebar">
+    <div class="logo">💰 记账系统</div>
+    <div class="nav-group">
+      <div class="nav-item active" data-page="calendar">📅 日历视图</div>
+      <div class="nav-item" data-page="stats">📊 统计报表</div>
+      <div class="nav-item" data-page="import">🔁 数据导入/导出</div>
+    </div>
+    <div class="nav-divider"></div>
+    <div class="nav-item" data-page="admin-cats">⚙️ 管理</div>
+    <div class="nav-sub" data-page="admin-cats">分类列表</div>
+    <div class="nav-sub" data-page="admin-limit">限额设置</div>
+    <div class="nav-sub" data-page="admin-data">数据管理</div>
+    <div class="nav-sub" data-page="admin-config">配置导入/导出</div>
+    <div style="margin-top:auto;padding:12px 20px;font-size:12px;color:#64748b" id="appVersion"></div>
+  </aside>
+
+  <main class="desktop-main">
+    <!-- Calendar Page -->
+    <div class="page active" id="page-calendar">
+      <div class="calendar-header">
+        <button onclick="changeMonth(-1)">◀</button>
+        <button class="cal-title-btn" onclick="toggleCalPicker('desktop')">
+          <h1 id="calTitle" style="display:inline">2026年 11月</h1> ▾
+        </button>
+        <button onclick="changeMonth(1)">▶</button>
+      </div>
+      <div class="cal-picker" id="calPickerDesktop" style="display:none"></div>
+      <div class="calendar-weekdays">
+        <div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div><div>日</div>
+      </div>
+      <div class="calendar-grid" id="calGrid"></div>
+      <div class="calendar-legend">
+        <span><span class="dot" style="background:var(--green-bg);border:1px solid var(--green-border)"></span>在限额内</span>
+        <span><span class="dot" style="background:var(--yellow-bg);border:1px solid var(--yellow-border)"></span>超 ≤30%</span>
+        <span><span class="dot" style="background:var(--red-bg);border:1px solid var(--red-border)"></span>超 >30%</span>
+        <span><span class="dot" style="border:2px solid var(--primary);background:#eff6ff"></span>今天</span>
+      </div>
+      <div class="day-detail" id="dayDetail" style="display:none"></div>
+    </div>
+
+    <!-- Stats Page -->
+    <div class="page" id="page-stats">
+      <h1>统计报表</h1>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+        <label style="font-size:13px;color:var(--text-secondary)">统计年份</label>
+        <select id="statsYear" onchange="onStatsYearChange(this.value)" style="padding:6px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:#fff"></select>
+        <span id="statsRangeHint" style="font-size:12px;color:var(--text-secondary)"></span>
+      </div>
+      <div class="stats-cards" id="statsCards"></div>
+      <div class="stats-tabs">
+        <button class="active" data-range="week">本周</button>
+        <button data-range="month">本月</button>
+        <button data-range="year">本年</button>
+      </div>
+      <div class="admin-section">
+        <h3>分类统计</h3>
+        <div id="catStats"></div>
+      </div>
+    </div>
+
+    <!-- Import Page -->
+    <div class="page" id="page-import">
+      <h1>🔁 数据导入/导出</h1>
+      <div class="admin-section">
+        <h3>🔄 同步数据</h3>
+        <p style="color:var(--text-secondary);font-size:13px;margin-bottom:10px">手机 ↔ 桌面端数据交换，含 UUID 自动去重。支持 .xlsx 文件。</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-secondary" onclick="document.getElementById('excelInput').click()">📂 导入数据</button>
+          <input type="file" id="excelInput" class="hidden" accept=".xlsx,.xls" onchange="importExcelDesktop(event)">
+          <button class="btn btn-primary" onclick="exportExcelDesktop()">📥 导出数据</button>
+        </div>
+      </div>
+      <div class="admin-section">
+        <h3>📊 报表导出</h3>
+        <p style="color:var(--text-secondary);font-size:13px;margin-bottom:10px">按年 / 半年 / 月导出，按月分 sheet + 汇总统计，不可用于同步导入。</p>
+        <button class="btn btn-secondary" onclick="exportReportDesktop()">📤 导出报表</button>
+      </div>
+    </div>
+
+    <!-- Admin: Categories -->
+    <div class="page" id="page-admin-cats">
+      <h1>分类管理</h1>
+      <div class="admin-section">
+        <h3>自定义分类 <button class="btn btn-primary btn-sm" onclick="addCategory()">+ 添加</button></h3>
+        <table class="cat-table">
+          <thead>
+            <tr>
+              <th>分类名称</th>
+              <th>类型</th>
+              <th>是否排除
+                <span class="col-help" title="勾选后，该分类在计算日消费总额时会被排除，不计入颜色标记和统计">❓</span>
+              </th>
+              <th>图标</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="catTable"></tbody>
+        </table>
+        <p style="color:var(--text-secondary);font-size:12px;margin-top:10px">💡 勾选"是否排除"后，该分类在计算日消费总额时会被忽略（如转账、理财、工资等）。</p>
+      </div>
+    </div>
+
+    <!-- Admin: Limit -->
+    <div class="page" id="page-admin-limit">
+      <h1>限额设置</h1>
+      <div class="admin-section">
+        <p style="color:var(--text-secondary);font-size:13px;margin-bottom:12px">设置每日消费总额上限（单位：元）。颜色标记会根据此值判定。</p>
+        <div style="display:flex;align-items:center;gap:12px">
+          <input type="number" id="dailyLimit" style="width:150px;padding:8px 12px;border:1px solid var(--border);border-radius:6px;font-size:16px;font-weight:700" placeholder="200">
+          <span style="color:var(--text-secondary)">元 / 天</span>
+          <button class="btn btn-primary" onclick="saveDailyLimit()">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Admin: Data Management -->
+    <div class="page" id="page-admin-data">
+      <h1>数据管理</h1>
+      <div class="admin-section">
+        <h3 style="font-size:15px;margin-bottom:10px">数据存储位置</h3>
+        <p style="color:var(--text-secondary);font-size:12px;margin-bottom:8px">如需手动备份或排查，以下是数据库和本地备份的实际存放路径：</p>
+        <div id="dataPathInfo" class="data-path-info" style="font-size:12px;color:var(--text-secondary)"></div>
+      </div>
+      <div class="admin-section">
+        <h3 style="font-size:15px;margin-bottom:10px">备份 / 还原</h3>
+        <p style="color:var(--text-secondary);font-size:12px;margin-bottom:10px">桌面端可直接备份/还原 .db 数据库文件；其他环境导出为 JSON 格式备份。</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn btn-primary" onclick="exportDb()">💾 备份数据</button>
+          <button class="btn btn-secondary" onclick="document.getElementById('dbRestoreInput').click()">📂 从备份还原</button>
+          <input type="file" id="dbRestoreInput" class="hidden" accept=".db,.json" onchange="importDb(event)">
+        </div>
+      </div>
+    </div>
+
+    <!-- Admin: Config -->
+    <div class="page" id="page-admin-config">
+      <h1>配置导入/导出</h1>
+      <div class="admin-section">
+        <h3>导出配置文件</h3>
+        <p style="color:var(--text-secondary);font-size:13px;margin-bottom:12px">将分类、限额、排除类目等配置导出为 JSON 文件，在手机 App 中导入即可同步。</p>
+        <button class="btn btn-primary" onclick="exportConfig()">📤 导出配置</button>
+      </div>
+      <div class="admin-section">
+        <h3>导入配置文件</h3>
+        <p style="color:var(--text-secondary);font-size:13px;margin-bottom:12px">从手机 App 导出的配置文件导入到本系统。</p>
+        <button class="btn btn-secondary" onclick="document.getElementById('configInput').click()">📂 导入配置</button>
+        <input type="file" id="configInput" class="hidden" accept=".json" onchange="importConfig(event)">
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ==================== MOBILE APP ==================== -->
+<div class="mobile-app" id="mobileApp">
+  <header class="mobile-header">
+    <div class="month-nav">
+      <button onclick="changeMonth(-1)">◀</button>
+      <button class="mobile-cal-title" onclick="toggleCalPicker('mobile')"><span id="mobileCalTitle">2026年 11月</span> ▾</button>
+      <button onclick="changeMonth(1)">▶</button>
+      <button class="mobile-today-btn" id="mobileTodayBtn" onclick="goToday()" type="button">📅 回到今天</button>
+    </div>
+  </header>
+  <div class="cal-picker mobile-picker" id="calPickerMobile" style="display:none"></div>
+
+  <div class="mobile-content">
+    <!-- Mobile Calendar Tab -->
+    <div class="page active" id="mobile-calendar">
+      <div class="mobile-calendar">
+        <div class="mobile-weekdays">
+          <div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div><div>日</div>
+        </div>
+        <div class="mobile-cal-grid" id="mobileCalGrid"></div>
+      </div>
+      <div class="mobile-summary" id="mobileSummary"></div>
+    </div>
+
+    <!-- Mobile Stats Tab -->
+    <div class="page" id="mobile-stats">
+      <div style="padding:12px">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;background:#fff;border-radius:10px;padding:10px 12px">
+          <label style="font-size:13px;color:var(--text-secondary)">统计年份</label>
+          <select id="mobileStatsYear" class="native-only" onchange="onStatsYearChange(this.value)" style="padding:6px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:#fff"></select>
+          <button class="m-trigger m-trigger-accent" id="mobileStatsYearBtn" onclick="openStatsYearPicker()">2026年 <span class="chev">▼</span></button>
+          <span id="mobileStatsRangeHint" style="font-size:11px;color:var(--text-secondary);margin-left:auto"></span>
+        </div>
+        <div class="stats-cards" id="mobileStatsCards"></div>
+        <div class="stats-tabs" style="background:#fff;border-radius:10px;margin-bottom:12px">
+          <button class="active" data-range="week">本周</button>
+          <button data-range="month">本月</button>
+          <button data-range="year">本年</button>
+        </div>
+        <div class="admin-section" style="background:#fff;border-radius:10px;padding:14px">
+          <h3 style="font-size:14px;margin-bottom:10px">分类统计</h3>
+          <div id="mobileCatStats"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Data Tab -->
+    <div class="page" id="mobile-export">
+      <div style="padding:12px">
+        <div class="admin-section" style="background:#fff;border-radius:10px;padding:16px">
+          <h3 style="font-size:15px;margin-bottom:8px">🔄 同步数据</h3>
+          <p style="color:var(--text-secondary);font-size:12px;margin-bottom:12px">手机 ↔ 桌面端数据交换，含 UUID 自动去重。</p>
+          <button class="btn btn-primary" style="width:100%;margin-bottom:8px" onclick="exportExcelMobile()">📥 导出数据</button>
+          <button class="btn btn-secondary" style="width:100%" onclick="document.getElementById('mobileFileInput').click()">📂 导入数据</button>
+          <input type="file" id="mobileFileInput" class="hidden" accept=".json,.xlsx,.xls" onchange="handleMobileFile(event)">
+        </div>
+        <div class="admin-section" style="background:#fff;border-radius:10px;padding:16px">
+          <h3 style="font-size:15px;margin-bottom:8px">📊 报表导出</h3>
+          <p style="color:var(--text-secondary);font-size:12px;margin-bottom:12px">按年/半年/月，按月分 sheet + 汇总统计，不可用于同步导入。</p>
+          <button class="btn btn-secondary" style="width:100%" onclick="exportReportMobile()">📤 导出报表</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Settings Tab -->
+    <div class="page" id="mobile-settings">
+      <div style="padding:12px">
+        <div class="admin-section" style="background:#fff;border-radius:10px;padding:16px">
+          <h3 style="font-size:15px;margin-bottom:10px">日限额设置</h3>
+          <div style="display:flex;align-items:center;gap:8px">
+            <input type="number" id="mobileDailyLimit" style="flex:1;padding:10px;border:1px solid var(--border);border-radius:6px;font-size:16px" placeholder="200">
+            <span style="color:var(--text-secondary);font-size:14px">元/天</span>
+            <button class="btn btn-primary btn-sm" onclick="saveDailyLimit('mobileDailyLimit')">保存</button>
+          </div>
+        </div>
+        <div class="admin-section" style="background:#fff;border-radius:10px;padding:16px">
+          <h3 style="font-size:15px;margin-bottom:10px">分类管理</h3>
+          <p style="color:var(--text-secondary);font-size:12px;margin-bottom:8px">💡 勾选"排除"后，该分类不计入日消费总额（如转账、理财）。</p>
+          <div id="mobileCatTable"></div>
+          <button class="btn btn-primary btn-sm" style="margin-top:10px" onclick="addCategory()">+ 添加分类</button>
+        </div>
+        <div class="admin-section" style="background:#fff;border-radius:10px;padding:16px">
+          <h3 style="font-size:15px;margin-bottom:8px">配置导入/导出</h3>
+          <p style="color:var(--text-secondary);font-size:12px;margin-bottom:10px">导出当前分类和限额配置（.json），或从电脑端导入配置。</p>
+          <button class="btn btn-secondary" style="width:100%;margin-bottom:8px" onclick="exportConfig()">📤 导出配置</button>
+          <button class="btn btn-secondary" style="width:100%" onclick="document.getElementById('mobileConfigInput').click()">📂 导入配置</button>
+          <input type="file" id="mobileConfigInput" class="hidden" accept=".json" onchange="importConfigFile(event)">
+        </div>
+        <div style="text-align:center;font-size:12px;color:var(--text-secondary);padding:8px 0 16px" id="mobileAppVersion"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Tab Bar -->
+  <nav class="mobile-tabbar">
+    <div class="tab active" data-tab="calendar">
+      <div class="icon">📅</div>
+      <div>日历</div>
+    </div>
+    <div class="tab" data-tab="stats">
+      <div class="icon">📊</div>
+      <div>统计</div>
+    </div>
+    <div class="fab">
+      <button onclick="openAddModal()">+</button>
+    </div>
+    <div class="tab" data-tab="export">
+      <div class="icon">💾</div>
+      <div>数据</div>
+    </div>
+    <div class="tab" data-tab="settings">
+      <div class="icon">⚙️</div>
+      <div>设置</div>
+    </div>
+  </nav>
+</div>
+
+<!-- Add Record Modal -->
+<div class="modal-overlay" id="addModal" onclick="if(event.target===this)closeAddModal()">
+  <div class="modal">
+    <div class="modal-title-wrap">
+      <h3 id="modalTitle">添加账目</h3>
+      <button class="modal-close-x" onclick="closeAddModal()" aria-label="关闭">✕</button>
+    </div>
+    <div class="form-group">
+      <label>金额（元）</label>
+      <input type="number" step="0.01" id="recAmount" class="amount-input" placeholder="0.00">
+    </div>
+    <div class="form-group">
+      <label>类型</label>
+      <div style="display:flex;gap:8px">
+        <div class="cat-chip selected" data-type="expense" onclick="switchType(this)">支出</div>
+        <div class="cat-chip" data-type="income" onclick="switchType(this)">收入</div>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>分类</label>
+      <div class="cat-chip-row" id="catChipRow"></div>
+    </div>
+    <div class="form-group">
+      <label>日期</label>
+      <input type="date" id="recDate" class="native-only">
+      <div class="date-trigger-row">
+        <button class="m-trigger full" id="dateTrigger" type="button" onclick="openDatePicker()" aria-label="选择日期">
+          <span id="dateTriggerText">今天</span><span class="chev">▼</span>
+        </button>
+        <button class="today-pill" id="todayPill" type="button" onclick="setToday()">📅 回到今天</button>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>备注（可选）</label>
+      <input type="text" id="recNote" placeholder="简单备注一下">
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-danger" id="recDeleteBtn" style="display:none" onclick="deleteEditingRecord()">删除</button>
+      <button class="btn btn-secondary" onclick="closeAddModal()">取消</button>
+      <button class="btn btn-primary" onclick="saveRecord()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Add Category Modal（桌面端/移动端共用） -->
+<div class="modal-overlay" id="catModal">
+  <div class="modal">
+    <h3 id="catModalTitle">新增分类</h3>
+    <div class="form-group">
+      <label>分类名称</label>
+      <input type="text" id="catName" maxlength="12" placeholder="如：夜宵" onkeydown="if(event.key==='Enter')saveCategory()">
+    </div>
+    <div class="form-group">
+      <label>类型</label>
+      <div style="display:flex;gap:8px">
+        <div class="cat-chip selected" id="catTypeExpense" onclick="setCatType('expense')">支出</div>
+        <div class="cat-chip" id="catTypeIncome" onclick="setCatType('income')">收入</div>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-secondary" onclick="closeCatModal()">取消</button>
+      <button class="btn btn-primary" onclick="saveCategory()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 导出范围选择弹窗 -->
+<div class="modal-overlay" id="exportPickerModal">
+  <div class="modal export-modal-inner" style="max-width:500px">
+    <h3>导出数据</h3>
+    <!-- 模式切换 -->
+    <div class="export-mode-switch">
+      <div class="export-mode-tab active" data-mode="sync" onclick="switchExportMode('sync')">
+        <div class="export-mode-title">🔄 同步数据</div>
+        <div class="export-mode-desc">手机 ↔ 桌面端导入导出数据</div>
+      </div>
+      <div class="export-mode-tab" data-mode="report" onclick="switchExportMode('report')">
+        <div class="export-mode-title">📊 报表</div>
+        <div class="export-mode-desc">年度报表，不可导入</div>
+      </div>
+    </div>
+
+    <!-- 同步模式维度选择 -->
+    <div class="export-picker" id="exportPickerSync">
+      <div class="export-row">
+        <label>导出维度</label>
+        <select class="export-select native-only" id="syncDimSelect" onchange="onSyncDimChange(this.value)">
+          <option value="all">全部数据</option>
+          <option value="year">按年</option>
+          <option value="month">按月</option>
+          <option value="day">按日</option>
+        </select>
+        <button class="m-trigger full" id="syncDimBtn" onclick="openDimPicker('sync')">全部数据 <span class="chev">▼</span></button>
+      </div>
+      <div class="export-child-box" id="syncChildBox"></div>
+      <p class="export-hint">💡 含 UUID，导入时按 UUID 自动去重</p>
+    </div>
+
+    <!-- 报表模式维度选择 -->
+    <div class="export-picker" id="exportPickerReport" style="display:none">
+      <div class="export-row">
+        <label>导出维度</label>
+        <select class="export-select native-only" id="reportDimSelect" onchange="onReportDimChange(this.value)">
+          <option value="year">按年</option>
+          <option value="halfyear">按半年</option>
+          <option value="month">按月</option>
+        </select>
+        <button class="m-trigger full" id="reportDimBtn" onclick="openDimPicker('report')">按年 <span class="chev">▼</span></button>
+      </div>
+      <div class="export-child-box" id="reportChildBox"></div>
+      <p class="export-hint">⚠️ 报表按月分 sheet，不含 UUID，仅用于存档统计</p>
+    </div>
+
+    <div class="form-actions">
+      <button class="btn btn-secondary" onclick="closeExportPicker()">取消</button>
+      <button class="btn btn-primary" onclick="confirmExport()">📤 导出数据</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- 移动端通用选择面板 -->
+<div class="mpicker-overlay" id="mPicker" onclick="if(event.target===this)closeMPicker()">
+  <div class="mpicker-sheet">
+    <div class="mpicker-handle"></div>
+    <div class="mpicker-hd">
+      <span class="mpicker-title" id="mPickerTitle">选择</span>
+      <button class="mpicker-x" onclick="closeMPicker()">✕</button>
+    </div>
+    <div class="mpicker-list" id="mPickerList"></div>
+  </div>
+</div>
+
+<!-- 移动端自定义日期月历面板 -->
+<div class="mpicker-overlay" id="dPicker" onclick="if(event.target===this)closeDatePicker()">
+  <div class="dpicker-sheet">
+    <div class="mpicker-handle"></div>
+    <div class="dpicker-hd">
+      <button class="dpicker-nav" id="dpPrev" onclick="dpNav(-1)" aria-label="上一月">‹</button>
+      <span class="dpicker-month" id="dpMonthLabel">2026年3月</span>
+      <button class="dpicker-nav" id="dpNext" onclick="dpNav(1)" aria-label="下一月">›</button>
+    </div>
+    <div class="dpicker-weekdays">
+      <div>日</div><div>一</div><div>二</div><div>三</div><div>四</div><div>五</div><div>六</div>
+    </div>
+    <div class="dpicker-days" id="dpDays"></div>
+    <div class="dpicker-today-wrap" id="dpTodayWrap">
+      <button class="dpicker-today-btn" id="dpTodayBtn" type="button" onclick="setToday();closeDatePicker()">📅 回到今天</button>
+    </div>
+  </div>
+</div>
+
+<script src="sqlite-store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

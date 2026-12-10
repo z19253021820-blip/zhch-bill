@@ -1,0 +1,27 @@
+# 依赖
+node_modules/
+
+# 桌面端打包产物
+dist/
+
+# 本地数据（数据库 / 备份，切勿上传）
+db/
+*.db
+*.bak
+
+# Android 构建产物与机器相关配置
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/captures/
+*.apk
+
+# IDE / 本地工具
+.idea/
+.vscode/
+.trae/
+.superpowers/
+.screenshots/
+.trae-html-share-packages/

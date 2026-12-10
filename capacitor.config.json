@@ -1,0 +1,19 @@
+{
+  "appId": "com.accounting.app",
+  "appName": "记账系统",
+  "webDir": "src",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#ffffff"
+  },
+  "plugins": {
+    "Filesystem": {
+      "androidAllowListedDirs": [
+        "DOCUMENTS",
+        "EXTERNAL_STORAGE"
+      ]
+    }
+  }
+}
